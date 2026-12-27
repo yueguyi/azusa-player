@@ -138,12 +138,20 @@ export const fetchCID = async (bvid, signal) => {
   }
 };
 
-export const fetchVideoInfo = async (bvid) => {
+// Reuse the metadata we just obtained for an import when resolving artists.
+const recentVideoInfo = new Map();
+
+/** @param {string} bvid @param {{ signal?: AbortSignal, reuse?: boolean }} [options] */
+export const fetchVideoInfo = async (bvid, { signal, reuse = false } = {}) => {
   logger.info('calling fetchVideoInfo');
   try {
-    const json = ensureBiliSuccess(await fetchBiliJson(URL_VIDEO_INFO.replace('{bvid}', bvid)));
+    if (reuse && recentVideoInfo.has(bvid)) {
+      const cached = recentVideoInfo.get(bvid);
+      if (Date.now() - cached.at < 300000) return cached.info;
+    }
+    const json = ensureBiliSuccess(await fetchBiliJson(URL_VIDEO_INFO.replace('{bvid}', bvid), { signal }));
     const data = json.data;
-    return new VideoInfo(
+    const info = new VideoInfo(
       data.title,
       data.desc,
       data.videos,
@@ -151,7 +159,13 @@ export const fetchVideoInfo = async (bvid) => {
       data.owner,
       data.pages.map((s) => ({ bvid, part: s.part, cid: s.cid })),
     );
+    if (!reuse) {
+      if (recentVideoInfo.size >= 400) recentVideoInfo.delete(recentVideoInfo.keys().next().value);
+      recentVideoInfo.set(bvid, { at: Date.now(), info });
+    }
+    return info;
   } catch (error) {
+    if (signal?.aborted) return undefined;
     console.log('Some issue happened when fetching', bvid, error);
     return undefined;
   }
@@ -255,7 +269,7 @@ export const searchLyricOptions = async (searchKey, setOptions) => {
     return;
   }
 
-  const res = await fetch(buildRequestUrl(URL_QQ_SEARCH.replace('{KeyWord}', searchKey)));
+  const res = await fetch(buildRequestUrl(URL_QQ_SEARCH.replace('{KeyWord}', encodeURIComponent(searchKey))));
   const json = await res.json();
   const data = json?.data?.song?.itemlist || [];
   const slimData = data.map((s, i) => ({
@@ -267,7 +281,7 @@ export const searchLyricOptions = async (searchKey, setOptions) => {
   if (slimData.length) {
     setOptions(slimData);
   } else {
-    searchLyricOptionsFallBack(searchKey, setOptions);
+    return searchLyricOptionsFallBack(searchKey, setOptions);
   }
 };
 
@@ -287,7 +301,7 @@ export const searchLyricOptionsFallBack = async (searchKey, setOptions) => {
     data.map((s, i) => ({
       key: s.mid,
       songMid: s.mid,
-      label: `${i}. ${s.name} / ${s.singer?.[0]?.name || ''}`,
+      label: `${i}. ${s.name} / ${Array.isArray(s.singer) ? s.singer.map((artist) => artist.name).filter(Boolean).join(' / ') : s.singer || ''}`,
     })),
   );
 };

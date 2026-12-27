@@ -4,7 +4,7 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Fav } from '../src/components/Fav';
+import { Fav } from './helpers/FavWithArtists';
 
 const buildFavList = () => ({
   info: { id: 'FavList-1', title: '测试歌单', currentTableInfo: {} },

@@ -50,7 +50,7 @@ export const LyricSearchBar = function ({ SearchKey, SongId, setLyric, localOpti
     if (!newValue) return;
     setValue(newValue);
     searchLyric(newValue.songMid, setLyric);
-    StorageManager.setLyricDetail(SongId.toString(), newValue);
+    StorageManager.setLyricDetail(SongId.toString(), { ...newValue, manual: _e != null });
   };
 
   return (

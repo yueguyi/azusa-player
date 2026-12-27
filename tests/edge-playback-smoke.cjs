@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const path = require('node:path');
 const { readFileSync } = require('node:fs');
-const { chromium } = require('@playwright/test');
+const { chromium } = require('playwright');
 
 const dist = path.resolve(process.argv[2] || 'dist');
 const manifest = JSON.parse(readFileSync(path.join(dist, 'manifest.json'), 'utf8'));
@@ -69,6 +69,7 @@ async function run() {
   let recover703 = false;
   let releaseSlow;
   const slow = new Promise((resolve) => { releaseSlow = resolve; });
+  let page;
   try {
     await new Promise((resolve, reject) => {
       redirect.once('error', reject);
@@ -119,7 +120,7 @@ async function run() {
         PlayerSetting: { playMode, defaultVolume: 0.5, selectedFavId: 'FavList-test' },
       });
     }, { songs: tracks, playMode: process.env.AZUSA_PLAY_MODE || 'order' });
-    const page = await context.newPage();
+    page = await context.newPage();
     page.on('requestfailed', req => {
       if (req.url().startsWith(localOrigin)) console.warn('Loopback fixture', req.failure()?.errorText);
     });

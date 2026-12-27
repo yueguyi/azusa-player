@@ -1,6 +1,10 @@
 ﻿import React, { useEffect, useState, useCallback, memo, useContext } from 'react';
 import { Search } from './Search';
 import { Fav } from './Fav';
+import { Rankings } from './Rankings';
+import { useArtists } from './useArtists';
+import type { TrackInfo } from '../utils/rankings';
+import { indexSongs, type SongIndex } from '../utils/songTitles';
 import { ScrollBar } from '../styles/styles';
 import { AlertDialog } from './ConfirmDialog';
 import { AddFavDialog, NewFavDialog, HelpDialog } from './AddFavDialog';
@@ -42,6 +46,9 @@ interface SongLike {
   id: string;
   bvid: string;
   name: string;
+  originalName?: string;
+  nameEditedAt?: number;
+  musicSrc?: string | (() => Promise<string>);
 }
 
 interface FavInfo {
@@ -55,6 +62,8 @@ interface FavLike {
   info: FavInfo;
   songList: SongLike[];
 }
+
+const noSongs: SongLike[] = [];
 
 interface RefreshState {
   listId: string;
@@ -70,7 +79,9 @@ interface RefreshNotice {
 }
 
 interface FavListProps {
-  currentAudioList?: any[];
+  currentAudioList?: SongLike[];
+  onLibraryChange?: (songs: SongIndex) => void;
+  statsError?: boolean;
   currentAudioId?: string;
   darkMode?: boolean;
   onDarkModeChange?: (darkMode: boolean) => void;
@@ -123,7 +134,10 @@ const cloneWithTableInfo = (list: FavLike, currentTableInfo: Record<string, unkn
 });
 
 export const FavList = memo(function ({
+  currentAudioList,
+  onLibraryChange,
   currentAudioId,
+  statsError = false,
   darkMode = false,
   onDarkModeChange,
   onSongListChange,
@@ -133,7 +147,9 @@ export const FavList = memo(function ({
   onAddOneFromFav,
 }: FavListProps) {
   const [favLists, setFavLists] = useState<FavLike[] | null>(null);
+  const [rankingsOpen, setRankingsOpen] = useState(false);
   const [selectedList, setSelectedList] = useState<FavLike | null>(null);
+  const artists = useArtists(selectedList?.songList ?? noSongs);
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false);
   const [openAddDialog, setOpenAddDialog] = useState(false);
   const [openNewDialog, setOpenNewDialog] = useState(false);
@@ -174,7 +190,6 @@ export const FavList = memo(function ({
     const onRuntimeMessage = (message: any) => {
       if (message.type === 'fav-update') {
         const favId = message.data?.favId || message.data?.fav_id;
-        const count = Number(message.data?.count ?? message.data?.n ?? message.data?.num ?? 0);
         if (!favId) return;
 
         StorageManager.readLocalStorage(favId).then((fav: any) => {
@@ -182,7 +197,7 @@ export const FavList = memo(function ({
           if (idx === -1) return;
 
           const updatedFav = (StorageManager.latestFavLists[idx] = fav);
-          updatedFav.songList.slice(0, count).forEach((song: SongLike) => {
+          updatedFav.songList.forEach((song: SongLike) => {
             (song as any).musicSrc = () => fetchPlayUrlPromise(song.bvid, song.id);
           });
           setFavLists([...StorageManager.latestFavLists]);
@@ -322,17 +337,24 @@ export const FavList = memo(function ({
   );
 
   const handleRenameSong = useCallback(
-    (id: string, songId: string, newName: string, currentTableInfo: Record<string, unknown>) => {
-      if (!newName) return;
+    async (id: string, songId: string, newName: string, currentTableInfo: Record<string, unknown>,
+      artistUpdate?: Record<string, string[]>) => {
       const source = id === 'FavList-Search' ? searchList : favLists?.find((f) => f.info.id === id);
-      if (!source) return;
-      const updated = {
+      if (!source?.songList.some(s => s.id === songId)) throw new Error('找不到歌曲');
+      const updated = cloneWithTableInfo({
         ...source,
-        songList: source.songList.map((s) => (s.id === songId ? { ...s, name: newName } : s)),
-      };
-      updateListState(updated, currentTableInfo);
+        songList: source.songList.map(s => s.id === songId
+          ? { ...s, originalName: s.originalName || s.name, name: newName, nameEditedAt: Date.now() }
+          : s),
+      }, currentTableInfo);
+      if (id === 'FavList-Search') {
+        setSearchList(updated);
+      } else if (!(await StorageManager.updateFavList(updated, artistUpdate))) {
+        throw new Error('保存歌曲信息失败');
+      }
+      setSelectedList(updated);
     },
-    [searchList, favLists],
+    [searchList, favLists, StorageManager],
   );
 
   const onNewFav = (val?: string) => {
@@ -423,6 +445,36 @@ export const FavList = memo(function ({
     selectFavList(list, {});
   };
 
+  const libraryById = React.useMemo(
+    () => indexSongs([searchList, ...(favLists ?? [])]),
+    [favLists, searchList],
+  );
+  React.useLayoutEffect(() => {
+    onLibraryChange?.(libraryById);
+  }, [libraryById, onLibraryChange]);
+
+  const playRankedSong = useCallback((track: TrackInfo) => {
+    const matches = (song: SongLike) => String(song.id) === track.id;
+    const song = currentAudioList?.find(matches) ?? selectedList?.songList.find(matches)
+      ?? libraryById.get(track.id) ?? searchList.songList.find(matches);
+    if (song?.musicSrc) {
+      onPlayOneFromFav([song]);
+      return;
+    }
+    // Historical tracks can outlive their playlists. Resolve a fresh URL for
+    // this exact video part through the same player path as a playlist song.
+    const { id, name, originalName, singer, cover } = track;
+    const bvid = song?.bvid || track.bvid;
+    if (!bvid) {
+      setRefreshNotice({ severity: 'warning', message: '这首歌的播放记录缺少 BV 号，暂时无法播放。' });
+      return;
+    }
+    onPlayOneFromFav([{
+      id, name, originalName, singer, cover, ...song, bvid,
+      musicSrc: () => fetchPlayUrlPromise(bvid, id),
+    }]);
+  }, [currentAudioList, selectedList, libraryById, searchList, onPlayOneFromFav]);
+
   const locateCurrentSong = useCallback(() => {
     if (!currentAudioId) return;
 
@@ -449,8 +501,12 @@ export const FavList = memo(function ({
       });
   }, [currentAudioId, favLists, searchList, selectFavList]);
 
-  return (
-    <>
+  const library = (
+    <div
+      className='library-page'
+      ref={(node) => { if (node) node.inert = rankingsOpen; }}
+      data-away={rankingsOpen}
+    >
       <Search handleSeach={handleSeach} />
 
       <Box
@@ -670,6 +726,8 @@ export const FavList = memo(function ({
             ) : null}
             <Fav
               FavList={selectedList}
+              artists={artists}
+              onOpenRankings={() => setRankingsOpen(true)}
               currentAudioId={currentAudioId}
               onSongListChange={onSongListChange}
               onSongIndexChange={onPlayOneFromFav}
@@ -682,8 +740,38 @@ export const FavList = memo(function ({
               handleRenameSong={handleRenameSong}
             />
           </>
-        ) : null}
+        ) : (
+          <Box sx={{ px: 1, pt: 6.5 }}>
+            <Box component='button' className='rankings-fallback' data-testid='open-rankings'
+              aria-controls='play-rankings'
+              onKeyDown={(event) => { if (event.code === 'Space') event.stopPropagation(); }}
+              onClick={() => setRankingsOpen(true)}>
+              排行榜
+            </Box>
+          </Box>
+        )}
       </Box>
+    </div>
+  );
+
+  return (
+    <>
+      {library}
+      <Rankings
+        active={rankingsOpen}
+        library={libraryById}
+        onPlay={playRankedSong}
+        lookupArtist={artists.ready ? artists.lookup : undefined}
+        darkMode={darkMode}
+        statsError={statsError}
+        onToggleTheme={() => onDarkModeChange?.(!darkMode)}
+        onBack={() => setRankingsOpen(false)}
+        canLocate={!!currentAudioId}
+        onLocate={() => {
+          setRankingsOpen(false);
+          locateCurrentSong();
+        }}
+      />
 
       <AlertDialog id='DeleteFav' openState={openDeleteDialog} onClose={onDelteFav} value={actionFavId ?? undefined} />
       {favLists ? (

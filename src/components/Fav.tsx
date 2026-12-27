@@ -1,5 +1,9 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
 import { getRandomHeaderGIF } from '../utils/Data';
+import { ArtistCell, SongInfoEditor } from './Artist';
+import { artistNames, type useArtists } from './useArtists';
+import { artistKey } from '../utils/artistSources';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import { ScrollBar } from '../styles/styles';
 import { styled } from '@mui/material/styles';
 import PropTypes from 'prop-types';
@@ -49,6 +53,8 @@ interface FavLike {
 
 interface FavProps {
   FavList: FavLike;
+  artists: ReturnType<typeof useArtists>;
+  onOpenRankings?: () => void;
   currentAudioId?: string;
   onSongListChange?: (songs: any[]) => void;
   onSongIndexChange: (songs: any[]) => void;
@@ -58,16 +64,20 @@ interface FavProps {
   handleDelteFromSearchList: (id: string, songId: string, tableInfo: Record<string, any>) => void;
   handleAddToFavClick: (id: string, songs: any[]) => void;
   handleDeleteSongs: (id: string, songIds: string[], tableInfo: Record<string, any>) => void;
-  handleRenameSong: (id: string, songId: string, newName: string, tableInfo: Record<string, any>) => void;
+  handleRenameSong: (
+    id: string, songId: string, newName: string, tableInfo: Record<string, any>,
+    artistUpdate?: Record<string, string[]>,
+  ) => Promise<void>;
 }
 
 const theme = createTheme({ palette: { primary: { main: '#1976d2' } } }, zhCN);
 
 const columns = [
-  { id: 'check', label: '', minWidth: '5%' },
-  { id: 'name', label: '歌曲名', minWidth: '45%' },
-  { id: 'uploader', label: 'UP主', align: 'center', minWidth: '20%' },
-  { id: 'operation', label: '操作', minWidth: '30%', align: 'right' },
+  { id: 'check', label: '', width: '81px' },
+  { id: 'name', label: '歌曲名', width: 'auto' },
+  { id: 'artist', label: '艺术家', align: 'center', width: '24%' },
+  { id: 'uploader', label: 'UP主', align: 'center', width: '22%' },
+  { id: 'operation', label: '操作', width: '184px', align: 'right' },
 ] as const;
 
 const CRUDIcon = {
@@ -140,6 +150,8 @@ TablePaginationActions.propTypes = {
 
 export const Fav = function ({
   FavList,
+  artists,
+  onOpenRankings,
   currentAudioId,
   onSongIndexChange,
   onAddOneFromFav,
@@ -150,38 +162,75 @@ export const Fav = function ({
   handleDeleteSongs,
   handleRenameSong,
 }: FavProps) {
-  const [currentFavList, setCurrentFavList] = useState<FavLike | null>(null);
-  const [rows, setRows] = useState<SongLike[]>([]);
-  const [page, setPage] = useState(0);
+  const currentFavList = FavList;
+  const { credits, save, ready } = artists;
+  const [artist, setArtist] = useState('');
+  const [editing, setEditing] = useState<SongLike>();
+  const [requestedPage, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [filterString, setFilterString] = useState('');
   const [selectedSongIds, setSelectedSongIds] = useState<string[]>([]);
   const [highlightSongId, setHighlightSongId] = useState('');
   const [highlightNonce, setHighlightNonce] = useState(0);
   const rowRefs = React.useRef<Record<string, HTMLTableRowElement | null>>({});
+  const tableRef = React.useRef<HTMLDivElement>(null);
+  const priorView = React.useRef({ page: 0, search: '', scroll: 0 });
+  const editingView = React.useRef<Record<string, unknown>>();
+  const headerImage = useMemo(() => getRandomHeaderGIF(), [FavList.info.id]);
 
-  useEffect(() => {
-    setCurrentFavList(FavList);
-    setRows(FavList.songList || []);
-
+  // A playlist change must never paint with the previous filter or highlight.
+  React.useLayoutEffect(() => {
     const currentInfo = FavList.info.currentTableInfo || {};
+    // An in-place edit keeps the current filter, page and checkbox selection.
+    if (currentInfo === editingView.current) {
+      editingView.current = undefined;
+      return;
+    }
+    setArtist('');
+    setEditing(undefined);
     setPage(currentInfo.page ?? 0);
     setRowsPerPage(currentInfo.rowsPerPage ?? 25);
     setHighlightSongId(String(currentInfo.highlightSongId || ''));
     setHighlightNonce(Number(currentInfo.highlightNonce || 0));
-    requestSearch(currentInfo.highlightSongId ? '' : (currentInfo.filterString ?? ''));
+    setFilterString(currentInfo.highlightSongId ? '' : (currentInfo.filterString ?? ''));
     setSelectedSongIds([]);
   }, [FavList]);
 
-  const requestSearch = (searchedVal: string) => {
-    setFilterString(searchedVal);
-    if (!searchedVal) {
-      setRows(FavList.songList);
-      return;
-    }
+  const rows = useMemo(() => {
+    const search = filterString.toLowerCase();
+    const key = artistKey(artist);
+    if (!key && !search) return FavList.songList;
+    return FavList.songList.filter(song => {
+      if (key && !artistNames(credits.get(String(song.id))).some(name => artistKey(name) === key)) return false;
+      return !search || song.name.toLowerCase().includes(search);
+    });
+  }, [FavList.songList, credits, artist, filterString]);
 
-    const lowered = searchedVal.toLowerCase();
-    setRows((FavList.songList || []).filter((row) => String(row.name).toLowerCase().includes(lowered)));
+  const page = Math.min(requestedPage, Math.max(0, Math.ceil(rows.length / rowsPerPage) - 1));
+  const requestSearch = (value: string) => {
+    setFilterString(value);
+    setPage(0);
+    setSelectedSongIds([]);
+    if (tableRef.current) tableRef.current.scrollTop = 0;
+  };
+
+  const filterArtist = (name: string) => {
+    if (!artist) {
+      priorView.current = { page, search: filterString, scroll: tableRef.current?.scrollTop || 0 };
+    }
+    setArtist(name);
+    setHighlightSongId('');
+    requestSearch('');
+  };
+
+  const clearArtist = () => {
+    setArtist('');
+    setSelectedSongIds([]);
+    setFilterString(priorView.current.search);
+    setPage(priorView.current.page);
+    requestAnimationFrame(() => {
+      if (tableRef.current) tableRef.current.scrollTop = priorView.current.scroll;
+    });
   };
 
   const visibleRows = useMemo(
@@ -193,8 +242,8 @@ export const Fav = function ({
   const resolvedCurrentSongId = String(currentAudioId || '');
 
   const selectedSongs = useMemo(
-    () => (currentFavList?.songList || []).filter((s) => selectedSongIds.includes(s.id)),
-    [selectedSongIds, currentFavList],
+    () => rows.filter((s) => selectedSongIds.includes(s.id)),
+    [selectedSongIds, rows],
   );
 
   useEffect(() => {
@@ -244,7 +293,7 @@ export const Fav = function ({
               </Grid>
               <Grid item xs={12} sm={7} md={6}>
                 <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 1 }}>
-                  <img style={{ width: '40px', height: '40px' }} src={getRandomHeaderGIF()} alt='header' />
+                  <img style={{ width: '40px', height: '40px' }} src={headerImage} alt='header' />
                   <TextField
                     id='fav-search'
                     color='secondary'
@@ -258,6 +307,29 @@ export const Fav = function ({
               </Grid>
               <Grid item xs={12}>
                 <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 0.75 }}>
+                  <Button
+                    size='small'
+                    data-testid='open-rankings'
+                    aria-controls='play-rankings'
+                    onClick={onOpenRankings}
+                    onKeyDown={(event) => { if (event.code === 'Space') event.stopPropagation(); }}
+                    sx={{ mr: artist ? 0 : 'auto', minWidth: 0, px: 0, fontSize: 14, color: 'var(--ranking-accent)' }}
+                  >
+                    排行榜
+                  </Button>
+                  {artist && (
+                    <button
+                      type='button'
+                      className='artist-filter-chip'
+                      style={{ marginRight: 'auto' }}
+                      data-testid='clear-artist-filter'
+                      aria-label={'清除艺术家筛选 ' + artist}
+                      title={'清除筛选 · ' + artist}
+                      onClick={clearArtist}
+                    >
+                      <span>{artist} · {rows.length} 首</span><CloseRoundedIcon />
+                    </button>
+                  )}
                   <Tooltip title='批量加入播放列表'>
                     <span>
                       <Button size='small' disabled={!selectedSongs.length} onClick={() => onAddOneFromFav(selectedSongs)}>
@@ -282,7 +354,7 @@ export const Fav = function ({
                         size='small'
                         color='error'
                         disabled={!selectedSongs.length}
-                        onClick={() => handleDeleteSongs(currentFavList.info.id, selectedSongIds, tableInfo)}
+                        onClick={() => handleDeleteSongs(currentFavList.info.id, selectedSongs.map(song => song.id), tableInfo)}
                       >
                         删除选中
                       </Button>
@@ -302,12 +374,18 @@ export const Fav = function ({
             </Grid>
           </Box>
 
-          <TableContainer className={className} id='FavTable' component={Paper} sx={{ flex: 1, minHeight: 0 }}>
-            <Table stickyHeader aria-label='fav table' size='small' sx={{ tableLayout: 'fixed', minWidth: 560 }}>
+          <TableContainer ref={tableRef} className={className} id='FavTable' component={Paper} sx={{ flex: 1, minHeight: 0 }}>
+            <Table stickyHeader aria-label='fav table' size='small' sx={{ tableLayout: 'fixed', minWidth: 720 }}>
               <TableHead>
                 <TableRow>
                   {columns.map((column) => (
-                    <TableCell key={column.id} align={(column as any).align} sx={{ width: column.minWidth, whiteSpace: 'nowrap' }}>
+                    <TableCell key={column.id} align={'align' in column ? column.align : 'left'}
+                      sx={{
+                        width: column.width, boxSizing: 'border-box', whiteSpace: 'nowrap',
+                        '@media (max-width: 1350px)': {
+                          width: column.id === 'operation' ? 146 : column.id === 'check' ? 66 : column.width,
+                        },
+                      }}>
                       {column.id === 'check' ? (
                         <Checkbox
                           size='small'
@@ -321,7 +399,7 @@ export const Fav = function ({
                       ) : (
                         <>
                           {column.label}
-                          {column.id === 'name' ? ` (${currentFavList.songList.length})` : ''}
+                          {column.id === 'name' ? ` (${rows.length})` : ''}
                         </>
                       )}
                     </TableCell>
@@ -332,6 +410,7 @@ export const Fav = function ({
                 {visibleRows.map((song, index) => (
                   <StyledTableRow
                     key={`${song.id}-${index}`}
+                    data-cid={song.id}
                     ref={(node) => {
                       rowRefs.current[String(song.id)] = node;
                     }}
@@ -359,16 +438,19 @@ export const Fav = function ({
                     <StyledTableCell align='center'>
                       <Checkbox size='small' checked={selectedSongIds.includes(song.id)} onChange={() => toggleSong(song.id)} />
                     </StyledTableCell>
-                    <StyledTableCell align='left' sx={{ width: '45%', minWidth: 0, overflow: 'hidden' }}>
+                    <StyledTableCell align='left' sx={{ minWidth: 0, overflow: 'hidden' }}>
                       <Tooltip title={song.name}>
                         <Button
                           variant='text'
                           sx={{ ...songText, width: '100%', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                           onClick={() => onSongIndexChange([song])}
                         >
-                          {song.name}
+                          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{song.name}</span>
                         </Button>
                       </Tooltip>
+                    </StyledTableCell>
+                    <StyledTableCell align='center' sx={{ overflow: 'hidden' }}>
+                      {ready && <ArtistCell names={artistNames(credits.get(String(song.id)))} onFilter={filterArtist} />}
                     </StyledTableCell>
                     <StyledTableCell
                       align='center'
@@ -378,7 +460,7 @@ export const Fav = function ({
                         {song.singer}
                       </a>
                     </StyledTableCell>
-                    <StyledTableCell align='right' sx={{ width: '30%', minWidth: 0 }}>
+                    <StyledTableCell align='right' sx={{ minWidth: 0 }}>
                       <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.75 }}>
                         <Tooltip title='加入播放列表'>
                           <AddOutlinedIcon sx={CRUDIcon} onClick={() => onAddOneFromFav([song])} />
@@ -386,16 +468,16 @@ export const Fav = function ({
                         <Tooltip title='添加到歌单'>
                           <AddBoxOutlinedIcon sx={CRUDIcon} onClick={() => handleAddToFavClick(currentFavList.info.id, [song])} />
                         </Tooltip>
-                        <Tooltip title='重命名歌曲'>
-                          <EditOutlinedIcon
-                            sx={CRUDIcon}
-                            onClick={() => {
-                              const newName = window.prompt('请输入新歌名', song.name);
-                              if (newName && newName.trim()) {
-                                handleRenameSong(currentFavList.info.id, song.id, newName.trim(), tableInfo);
-                              }
-                            }}
-                          />
+                        <Tooltip title='编辑歌曲信息'>
+                          <IconButton
+                            data-testid='edit-song'
+                            aria-label={'编辑歌曲信息 ' + song.name}
+                            sx={{ p: 0 }}
+                            onKeyDown={e => { if (e.code === 'Space') e.stopPropagation(); }}
+                            onClick={() => setEditing(song)}
+                          >
+                            <EditOutlinedIcon sx={CRUDIcon} />
+                          </IconButton>
                         </Tooltip>
                         <Tooltip title='删除歌曲'>
                           <DeleteOutlineOutlinedIcon
@@ -413,7 +495,7 @@ export const Fav = function ({
                   <ThemeProvider theme={theme}>
                     <TablePagination
                       rowsPerPageOptions={[25, 50, 100]}
-                      colSpan={4}
+                      colSpan={columns.length}
                       count={rows.length}
                       rowsPerPage={rowsPerPage}
                       page={page}
@@ -430,6 +512,26 @@ export const Fav = function ({
               </TableFooter>
             </Table>
           </TableContainer>
+          {editing && ready && (
+            <SongInfoEditor
+              song={editing}
+              credit={credits.get(String(editing.id))}
+              onSave={async (name, names) => {
+                const listId = currentFavList.info.id;
+                const rename = (patch?: Record<string, string[]>) => {
+                  editingView.current = tableInfo;
+                  return handleRenameSong(listId, editing.id, name, tableInfo, patch);
+                };
+                if (name !== editing.name && names && listId !== 'FavList-Search') {
+                  await save(String(editing.id), names, rename);
+                  return;
+                }
+                if (names) await save(String(editing.id), names);
+                if (name !== editing.name) await rename();
+              }}
+              onClose={() => setEditing(undefined)}
+            />
+          )}
         </Box>
       ) : null}
     </>

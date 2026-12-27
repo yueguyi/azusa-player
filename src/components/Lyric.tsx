@@ -4,6 +4,10 @@ const LrcAny: any = Lrc;
 import TextField from '@mui/material/TextField';
 import Grid from '@mui/material/Grid';
 import Box from '@mui/material/Box';
+import IconButton from '@mui/material/IconButton';
+import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
+import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
+import { browserApi } from '../platform/browserApi';
 import { reExtractSongName as extractSongName } from '../utils/re';
 import { LyricSearchBar } from './LyricSearchBar';
 import StorageManagerCtx from '../popup/App';
@@ -67,11 +71,26 @@ export const Lyric = function ({ currentTime, audioName, audioId, audioCover, ar
   const [songTitleInput, setSongTitleInput] = useState('');
   const [localOption, setLocalOption] = useState<any>(null);
   const [lyricFontSize, setLyricFontSize] = useState(16);
+  const [linesVisible, setLinesVisible] = useState<boolean>();
+  const showLines = linesVisible ?? true;
+  const toggleLabel = showLines ? '隐藏右侧歌词' : '显示右侧歌词';
 
   const StorageManager = useContext(StorageManagerCtx);
   const resolvedAudioId = audioId == null ? '' : String(audioId);
   const isDarkMode = typeof document !== 'undefined' && document.body?.dataset?.theme === 'dark';
   const lyricPalette = isDarkMode ? DARK_MODE_PALETTE : LIGHT_MODE_PALETTE;
+
+  useEffect(() => {
+    // Keep this preference independent of track metadata and volume updates.
+    browserApi.storage.local.get('LyricLinesVisible', ({ LyricLinesVisible }) => {
+      setLinesVisible((current) => current ?? (LyricLinesVisible !== false));
+    });
+  }, []);
+
+  const toggleLines = () => {
+    setLinesVisible(!showLines);
+    browserApi.storage.local.set({ LyricLinesVisible: !showLines });
+  };
 
   useEffect(() => {
     let disposed = false;
@@ -241,7 +260,7 @@ export const Lyric = function ({ currentTime, audioName, audioId, audioCover, ar
                 sx={lyricFieldSx}
               />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12} sm={6} sx={{ display: 'flex', gap: 1.25, alignItems: 'center' }}>
               <TextField
                 fullWidth
                 size='small'
@@ -255,8 +274,36 @@ export const Lyric = function ({ currentTime, audioName, audioId, audioCover, ar
                     setSongTitle(songTitleInput.trim() || extractSongName(audioName, artist));
                   }
                 }}
-                sx={lyricFieldSx}
+                sx={{ ...lyricFieldSx, minWidth: 0, flex: 1 }}
               />
+              <IconButton
+                type='button'
+                data-testid='toggle-lyrics'
+                title={toggleLabel}
+                aria-label={toggleLabel}
+                aria-controls='lyric-lines'
+                aria-expanded={showLines}
+                onClick={toggleLines}
+                onKeyDown={(event) => {
+                  if (event.code === 'Space') event.stopPropagation();
+                }}
+                sx={{
+                  width: 40,
+                  height: 40,
+                  flexShrink: 0,
+                  borderRadius: 1.5,
+                  border: '1px solid',
+                  borderColor: lyricPalette.fieldBorder,
+                  backgroundColor: lyricPalette.fieldBg,
+                  '&:hover': {
+                    borderColor: lyricPalette.fieldBorderHover,
+                    backgroundColor: isDarkMode ? '#3a2a55' : '#f2eaff',
+                  },
+                  '&.Mui-focusVisible': { outline: `2px solid ${lyricPalette.fieldBorderFocus}`, outlineOffset: 2 },
+                }}
+              >
+                {showLines ? <VisibilityOutlined fontSize='small' /> : <VisibilityOffOutlined fontSize='small' />}
+              </IconButton>
             </Grid>
             <Grid item xs={12}>
               <LyricSearchBar
@@ -272,6 +319,8 @@ export const Lyric = function ({ currentTime, audioName, audioId, audioCover, ar
       </Box>
 
       <Box
+        id='lyric-lines'
+        hidden={!showLines}
         sx={{
           minHeight: 0,
           overflow: 'hidden',
@@ -281,41 +330,43 @@ export const Lyric = function ({ currentTime, audioName, audioId, audioCover, ar
           pl: { xs: 0, md: 1.5 },
         }}
       >
-        <LrcAny
-          style={{
-            height: '100%',
-            minHeight: '100%',
-            overflowY: 'auto',
-            overflowX: 'hidden',
-            padding: '28px 12px 120px',
-            boxSizing: 'border-box',
-            background: 'transparent',
-          }}
-          lrc={lyric}
-          autoScroll
-          lineRenderer={({ line: { content }, active }: any) => (
-            <div
-              style={{
-                textAlign: 'center',
-                color: active ? lyricPalette.active : lyricPalette.inactive,
-                padding: active ? '10px 16px' : '8px 16px',
-                fontSize: `${active ? lyricFontSize + 3 : lyricFontSize}px`,
-                fontFamily: "'Microsoft YaHei', 'PingFang SC', 'Noto Serif SC', Georgia, serif",
-                lineHeight: 1.82,
-                letterSpacing: active ? '0.02em' : '0.01em',
-                textShadow: 'none',
-                WebkitTextStroke: '0px transparent',
-                fontWeight: active ? 700 : 500,
-                maxWidth: '680px',
-                margin: '0 auto',
-              }}
-            >
-              {content}
-            </div>
-          )}
-          currentMillisecond={+currentTime * 1000 + +lyricOffset}
-          intervalOfRecoveringAutoScrollAfterUserScroll={INTERVAL_OF_RECOVERING_AUTO_SCROLL_AFTER_USER_SCROLL}
-        />
+        {showLines && (
+          <LrcAny
+            style={{
+              height: '100%',
+              minHeight: '100%',
+              overflowY: 'auto',
+              overflowX: 'hidden',
+              padding: '28px 12px 120px',
+              boxSizing: 'border-box',
+              background: 'transparent',
+            }}
+            lrc={lyric}
+            autoScroll
+            lineRenderer={({ line: { content }, active }: any) => (
+              <div
+                style={{
+                  textAlign: 'center',
+                  color: active ? lyricPalette.active : lyricPalette.inactive,
+                  padding: active ? '10px 16px' : '8px 16px',
+                  fontSize: `${active ? lyricFontSize + 3 : lyricFontSize}px`,
+                  fontFamily: "'Microsoft YaHei', 'PingFang SC', 'Noto Serif SC', Georgia, serif",
+                  lineHeight: 1.82,
+                  letterSpacing: active ? '0.02em' : '0.01em',
+                  textShadow: 'none',
+                  WebkitTextStroke: '0px transparent',
+                  fontWeight: active ? 700 : 500,
+                  maxWidth: '680px',
+                  margin: '0 auto',
+                }}
+              >
+                {content}
+              </div>
+            )}
+            currentMillisecond={+currentTime * 1000 + +lyricOffset}
+            intervalOfRecoveringAutoScrollAfterUserScroll={INTERVAL_OF_RECOVERING_AUTO_SCROLL_AFTER_USER_SCROLL}
+          />
+        )}
       </Box>
     </Box>
   );

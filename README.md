@@ -1,91 +1,52 @@
-<!--
- * @Author: Ken Wang
- * @Date: 2022-01-26 17:29:40
- * @LastEditTime: 2022-02-02 16:40:05
- * @LastEditors: your name
- * @Description: 
--->
-<br>
+# Azusa Player · Edge 版
 
-<p align="center"><a href="https://github.com/kenmingwang/azusa-player"><img width="200" src="https://github.com/kenmingwang/azusa-player/blob/master/docs/assets/logo2-01.png?raw=true"></a></p>
+基于 [kenmingwang/azusa-player v2.0.4](https://github.com/kenmingwang/azusa-player/tree/ca6aa1cfe61651be21aca253fd995ec4917eb73c) 的第三方 B 站音频播放器，适用于桌面版 Microsoft Edge。
 
-<p align="center">
-  <a href="https://github.com/kenmingwang/azusa-player/blob/master/LICENSE">
-    <img src="https://img.shields.io/badge/license-MIT-brightgreen.svg" alt="Software License" data-canonical-src="https://img.shields.io/badge/license-MIT-brightgreen.svg" style="max-width: 100%;">
-  </a>
-  <a href="">
-    <img alt="GitHub release (latest by date)" src="https://img.shields.io/github/stars/kenmingwang/azusa-player">
-  </a>
-  <a href="https://github.com/kenmingwang/azusa-player/releases">
-    <img alt="GitHub release (latest by date)" src="https://img.shields.io/github/v/release/kenmingwang/azusa-player">
-  </a>
-  <a href="https://github.com/kenmingwang/azusa-player/actions/workflows/webpack.yml">
-    <img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/kenmingwang/azusa-player/webpack.yml">
-  </a>
-  </br>
-  <a href="https://chrome.google.com/webstore/detail/%E7%94%B5%E6%A2%93%E6%92%AD%E6%94%BE%E5%99%A8-%E7%AC%AC%E4%B8%89%E6%96%B9bilibili%E9%9F%B3%E9%A2%91%E6%92%AD%E6%94%BE%E5%99%A8/bdplgemfnbaefommicdebhboajognnhj">
-    <img alt="GitHub Workflow Status" src="https://img.shields.io/chrome-web-store/users/bdplgemfnbaefommicdebhboajognnhj?color=blue&label=chrome-user">
-  </a>
-  <a href="https://microsoftedge.microsoft.com/addons/detail/%E7%94%B5%E6%A2%93%E6%92%AD%E6%94%BE%E5%99%A8%E7%AC%AC%E4%B8%89%E6%96%B9bilibili%E9%9F%B3%E9%A2%91%E6%92%AD%E6%94%BE%E5%99%A8/bikfgaolchpolficinadmbmkkohkbkdf">
-    <img alt="GitHub all releases" src="https://img.shields.io/badge/dynamic/json?label=edge-user&query=%24.activeInstallCount&url=https%3A%2F%2Fmicrosoftedge.microsoft.com%2Faddons%2Fgetproductdetailsbycrxid%2Fbikfgaolchpolficinadmbmkkohkbkdf">
-  </a>
-  <a href="https://github.com/kenmingwang/azusa-player/releases">
-    <img alt="GitHub all releases" src="https://img.shields.io/github/downloads/kenmingwang/azusa-player/total">
-  </a>
-</p>
-<h3 align="center" style="color:purple">Azusa-Player / 电梓播放器</h3>
-<h4 align="center" style="color:purple">A 3rd party Bilibili audio player / 一个Bilibili第三方音频播放器</h4>
+**[下载最新版 2.0.4.10](https://github.com/yueguyi/azusa-player/raw/refs/heads/master/installers/Azusa-Edge-2.0.4.10.zip)**　·　[关键版本](#关键版本)　·　[文件校验值](installers/SHA256SUMS.txt)
 
-## 项目简介
+## 安装与升级
 
-- 是真正意义上的《电梓播放器》(?): Azusa-Player！
-  - 私货默认歌单 [【阿梓】2021 精选翻唱 50 首【纯享】](https://www.bilibili.com/video/BV1wr4y1v7TA)
-- 本质上是个 b 站第三方**音频在线播放器**，以浏览器扩展插件形式展现
-- 目的是想让视频**轻量化**为音频，方便溜歌/歌单分类/下载等
-- 支持单 P/多 P 视频搜索(视情况适配新的合集功能)
-  - <del> QA 阶段才发现 b 站把分 P 砍了; ; </del>
-- 实现了歌名提取与歌词搜索
-  - 歌名提取不准确的话需要手动输歌名
-- **切片 man 不易，没有各位切片 man 也不会有这个项目的意义，请大家溜歌同时多点进视频给他们个赞 👍**
-- 自用为主要目的，不感兴趣的 feature 大概不会做，有问题可以[b 站私信](https://message.bilibili.com/#/whisper/mid1989881)
-  - 但是欢迎提 PR! <del>(虽然代码很烂)</del>
+1. 下载上方 ZIP，完整解压到准备长期保留的目录。
+2. 在 Edge 打开 `edge://extensions/`，开启「开发人员模式」，点击「加载解压缩的扩展」。
+3. 选择解压后内含 `manifest.json` 的「Azusa Player」文件夹。加载完成后，点浏览器工具栏里的扩展图标打开播放器。
 
-### 截图：
+安装不需要 Node.js。请保留加载目录，播放 B 站内容和在线查询需要联网。升级前先导出歌单备份。使用解压版时，把新版文件复制到原扩展目录，保持路径不变，然后在扩展管理页点击「重新加载」。更换目录或从商店版切换时，请先核对歌单是否需要导入。
 
-![imgur](https://raw.githubusercontent.com/kenmingwang/azusa-player/master/docs/assets/azusa-player2.gif)
+## 使用要点
 
-## 安装
+- **播放与歌词**　音频地址失效时尝试备用地址。歌词搜索框右侧的眼睛按钮可以开关歌词。
+- **歌曲信息**　点击歌曲右侧的铅笔修改歌名或艺术家。点击艺术家，只筛选当前歌单。未识别的艺术家显示为「佚名」。
+- **改名同步**　歌名保留在编辑的歌单里。播放栏、队列、排行榜和榜单导出采用同一首歌最近一次手动修改的名字。
+- **播放排行榜**　播放到 80% 时计入一次，直接拖到结尾不会计数。年榜、月榜和周榜按本地日历统计，周一为一周的开始。点击榜单歌名播放，右上角可导出 JSON。
 
-- [Chrome Store](https://chrome.google.com/webstore/detail/%E7%94%B5%E6%A2%93%E6%92%AD%E6%94%BE%E5%99%A8-%E7%AC%AC%E4%B8%89%E6%96%B9bilibili%E9%9F%B3%E9%A2%91%E6%92%AD%E6%94%BE%E5%99%A8/bdplgemfnbaefommicdebhboajognnhj)
-- [Microsoft Store](https://microsoftedge.microsoft.com/addons/detail/%E7%94%B5%E6%A2%93%E6%92%AD%E6%94%BE%E5%99%A8%E7%AC%AC%E4%B8%89%E6%96%B9bilibili%E9%9F%B3%E9%A2%91%E6%92%AD%E6%94%BE%E5%99%A8/bikfgaolchpolficinadmbmkkohkbkdf)
-- 离线安装
-  - [下载最新 build 文件](https://github.com/kenmingwang/azusa-player/releases)，解压，Chrome 开启开发者模式，加载解压后的文件夹。
+## 关键版本
 
-![imgurl](https://raw.githubusercontent.com/kenmingwang/azusa-player/master/docs/assets/azusa-player-tutorial.png)
+| 版本 | 主要变化 | 加载目录 |
+| --- | --- | --- |
+| [2.0.4.10](https://github.com/yueguyi/azusa-player/raw/refs/heads/master/installers/Azusa-Edge-2.0.4.10.zip) | 榜单显示艺术家，点击歌名播放，改名同步到播放栏和榜单 | 解压后的「Azusa Player」文件夹 |
+| [2.0.4.6](https://github.com/yueguyi/azusa-player/raw/refs/heads/master/installers/Azusa-Edge-2.0.4.6.zip) | 识别、筛选和编辑艺术家，支持编辑歌名 | 解压根目录 |
+| [2.0.4.3](https://github.com/yueguyi/azusa-player/raw/refs/heads/master/installers/Azusa-Edge-2.0.4.3.zip) | 歌词开关、播放计数、年榜、月榜、周榜和导出 | 解压根目录 |
+| [2.0.4.1](https://github.com/yueguyi/azusa-player/raw/refs/heads/master/installers/Azusa-Edge-2.0.4.1.zip) | 音频请求失败后重试，减少意外跳到下一首的情况 | 解压根目录 |
 
-## 项目技术栈
+[installers](installers/) 保留四份原始安装包，扩展版本以包内的 `manifest.json` 为准。仓库主分支提供 2.0.4.10 源码。早期版本仅归档安装包，开发过程中的播放重试原型没有单独的发布版本号。
 
-- [Chrome Extension](https://developer.chrome.com/docs/extensions/) + [React](https://github.com/facebook/react) + [MUI](https://mui.com/zh/)
-- [react-music-player](https://github.com/lijinke666/react-music-player)
-- [react-lrc](https://github.com/mebtte/react-lrc)
-- [react-chrome-extension-MV3](https://github.com/Sirage-t/react-chrome-extension-MV3)
-- 参考了[Listen1](https://github.com/listen1/listen1_chrome_extension)播放器的交互形式
+## 从源码构建
 
-## 项目协议
+使用 Node.js 22 和 npm，在仓库根目录执行以下命令。
 
-本项目基于 [MIT License](https://github.com/kenmingwang/azusa-player/blob/master/LICENSE) 许可证发行，以下协议是对于 MIT License 的补充，如有冲突，以以下协议为准。
+```sh
+npm ci
+npm run test:run
+npm run build:extension
+```
 
-词语约定：本协议中的“本项目”指 Azusa-Player 项目；“使用者”指签署本协议的使用者；“官方音乐平台”指对本项目内置的包括 QQ 音乐，哔哩哔哩动画等音源，歌词来源的官方平台统称；“版权数据”指包括但不限于图像、音频、名字等在内的他人拥有所属版权的数据。
+构建后可在 Edge 中加载 `dist`。已安装桌面版 Edge 的 Windows 环境还可运行改名与排行榜回归测试，测试使用独立的浏览器配置和模拟音频。
 
-1. 本项目的数据来源原理是从各官方音乐平台的公开服务器中拉取数据，经过对数据简单地筛选与合并后进行展示，因此本项目不对数据的准确性负责。
-2. 使用本项目的过程中可能会产生版权数据，对于这些版权数据，本项目不拥有它们的所有权，为了避免造成侵权，使用者务必在**24 小时**内清除使用本项目的过程中所产生的版权数据。
-3. 本项目内的官方音乐平台别名为本项目内对官方音乐平台的一个称呼，不包含恶意，如果官方音乐平台觉得不妥，可联系本项目更改或移除。
-4. 本项目内使用的部分包括但不限于字体、图片等资源来源于互联网，如果出现侵权可联系本项目移除。
-5. 由于使用本项目产生的包括由于本协议或由于使用或无法使用本项目而引起的任何性质的任何直接、间接、特殊、偶然或结果性损害（包括但不限于因商誉损失、停工、计算机故障或故障引起的损害赔偿，或任何及所有其他商业损害或损失）由使用者负责。
-6. 本项目完全免费，且开源发布于 GitHub 面向全世界人用作对技术的学习交流，本项目不对项目内的技术可能存在违反当地法律法规的行为作保证，**禁止在违反当地法律法规的情况下使用本项目**，对于使用者在明知或不知当地法律法规不允许的情况下使用本项目所造成的任何违法违规行为由使用者承担，本项目不承担由此造成的任何直接、间接、特殊、偶然或结果性责任。
+```sh
+node tests/edge-rename-smoke.cjs dist
+node tests/edge-rankings-smoke.cjs dist
+```
 
-若你使用了本项目，将代表你接受以上协议。
+## 项目来源
 
-音乐视频平台不易，请尊重版权，支持正版。<br>
-Contact: kenmingwang1234@gmail.com <br>
-Bilibili: [\_Nek7mi](https://space.bilibili.com/1989881)
+感谢 Ken Wang 及原项目贡献者。项目保留 [MIT 许可证](LICENSE) 和 [上游说明](README.upstream.md)

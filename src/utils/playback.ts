@@ -8,8 +8,8 @@ type AudioStream = {
   backup_url?: string[];
 };
 
-// Prefer AAC and try a different host before retrying a failed one.
-// Keep the server-provided URLs, including their signed query strings, intact.
+// Keep all server-provided choices. Prefer another host at the same bitrate over
+// immediately retrying the failed host. Never rewrite a URL or its query string.
 export function audioCandidates(streams: AudioStream[] = []): string[] {
   const score = (s: AudioStream) => Number(s.bandwidth || s.id || 0);
   const aac = (s: AudioStream) => Number(String(s.codecs).includes('mp4a'));
@@ -71,10 +71,11 @@ export class PlaybackAttempts {
   }
 
   // undefined means stale or duplicate event, null means exhausted.
-  next(cid: string, failed: string): string | null | undefined {
+  next(cid: string, failed: string, code: number): string | null | undefined {
     const attempt = this.active;
     if (!attempt || attempt.cid !== cid || attempt.urls[attempt.index] !== failed) return;
     const next = attempt.urls[++attempt.index];
+    console.warn('[azusa-player] media error', { cid, code, tried: attempt.index, total: attempt.urls.length });
     if (next) return next;
     this.onStatus?.({ cid, reason: `已尝试全部 ${attempt.index} 个音频地址，仍无法播放` });
     return null;

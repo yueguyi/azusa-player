@@ -101,6 +101,7 @@ describe('FavList runtime message regression', () => {
       expect(fakeStorage.readLocalStorage).toHaveBeenCalledWith('FavList-1');
       expect(screen.getByTestId('mock-fav')).toHaveTextContent('新歌单');
       expect(screen.getByTestId('mock-fav')).toHaveAttribute('data-songcount', '2');
+      expect(fakeStorage.latestFavLists[0].songList[1].musicSrc).toEqual(expect.any(Function));
     });
 
     expect(fakeStorage.setPlayerSetting).toHaveBeenCalledWith({ darkMode: false, selectedFavId: 'FavList-1' });

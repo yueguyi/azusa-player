@@ -1,8 +1,20 @@
+/** @vitest-environment jsdom */
+
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import StorageManager from '../src/objects/Storage';
 import { createChromeMock } from './helpers/chrome-mock';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function importJson(data: unknown) {
+  const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+    const file = new File([JSON.stringify(data)], 'backup.json', { type: 'application/json' });
+    Object.defineProperty(this, 'files', { value: [file] });
+    this.dispatchEvent(new Event('change'));
+  });
+  await StorageManager.getInstance().importStorage();
+  click.mockRestore();
+}
 
 describe('StorageManager CRUD regression', () => {
   beforeEach(() => {
@@ -52,6 +64,55 @@ describe('StorageManager CRUD regression', () => {
 
     const afterDelete = await manager.readLocalStorage(created.info.id);
     expect(afterDelete).toBeUndefined();
+  });
+
+  it('writes both song fields together and only publishes successful saves', async () => {
+    const manager = StorageManager.getInstance();
+    const created = manager.addFavList('Test');
+    await tick();
+    const song = { id: '12', name: 'New title', originalName: 'Original' };
+    const list = { ...created, songList: [song as any] };
+    const patch = { 'ArtistOverride:12': ['Aster'] };
+    const write = vi.mocked(chrome.storage.local.set);
+    write.mockClear();
+    write.mockImplementationOnce((_, done: any) => {
+      Object.assign(chrome.runtime, { lastError: { message: 'quota' } });
+      done();
+      Object.assign(chrome.runtime, { lastError: null });
+    });
+    expect(await manager.updateFavList(list, patch)).toBe(false);
+    expect(write).toHaveBeenCalledOnce();
+    expect(write).toHaveBeenCalledWith({ ...patch, [created.info.id]: list }, expect.any(Function));
+    expect(manager.latestFavLists[0].songList).toHaveLength(0);
+    expect(await manager.readLocalStorage('ArtistOverride:12')).toBeUndefined();
+    expect(await manager.updateFavList(list, patch)).toBe(true);
+    expect(manager.latestFavLists[0].songList[0]).toMatchObject(song);
+    expect(await manager.readLocalStorage('ArtistOverride:12')).toEqual(['Aster']);
+  });
+
+  it('rejects ranking exports before changing the library', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    await importJson({ exportedAt: '2026-03-01', year: [], month: [], week: [] });
+    await vi.waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('排行榜')));
+    expect(chrome.storage.local.clear).not.toHaveBeenCalled();
+    expect(chrome.storage.local.remove).not.toHaveBeenCalled();
+    expect(chrome.storage.local.set).not.toHaveBeenCalled();
+  });
+
+  it('keeps play counts and manual artist corrections when restoring a legacy backup', async () => {
+    const manager = StorageManager.getInstance();
+    const history = { '111': { days: { '2026-03-01': 3 } } };
+    chrome.storage.local.set({ PlayCounts: history, 'ArtistOverride:111': ['Artist A'], 'FavList-old': { songList: [] } });
+    const init = vi.spyOn(manager, 'initFavLists').mockResolvedValue();
+    await importJson({
+      MyFavList: ['FavList-test'],
+      'FavList-test': { songList: [], info: { id: 'FavList-test', title: 'test' } },
+    });
+    await vi.waitFor(() => expect(init).toHaveBeenCalledOnce());
+    expect(await manager.readLocalStorage('MyFavList')).toEqual(['FavList-test']);
+    expect(await manager.readLocalStorage('PlayCounts')).toEqual(history);
+    expect(await manager.readLocalStorage('ArtistOverride:111')).toEqual(['Artist A']);
+    expect(await manager.readLocalStorage('FavList-old')).toBeUndefined();
   });
 
   it('supports lyric detail CRUD', async () => {

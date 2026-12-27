@@ -4,6 +4,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Lyric } from '../src/components/Lyric';
+import { createChromeMock } from './helpers/chrome-mock';
 
 vi.mock('../src/popup/App', async () => {
   const ReactModule = await import('react');
@@ -38,6 +39,57 @@ describe('Lyric panel regression', () => {
   beforeEach(() => {
     latestLrcProps = null;
     latestSearchBarProps = null;
+    (globalThis as any).chrome = createChromeMock().chromeMock;
+  });
+
+  it('hides only the lyrics and restores them at the current playback time', async () => {
+    const storage = {
+      getPlayerSetting: vi.fn().mockResolvedValue({ lyricFontSize: 18 }),
+      getLyricDetail: vi.fn().mockResolvedValue({ lrcOffset: 250 }),
+    } as any;
+    const panel = (time: number) => (
+      <StorageManagerCtx.Provider value={storage}>
+        <Lyric currentTime={time} audioName='Song' audioId='1' artist='Tester' audioCover='cover' />
+      </StorageManagerCtx.Provider>
+    );
+    const { rerender } = render(panel(3));
+    await screen.findByDisplayValue('250');
+    const toggle = screen.getByRole('button', { name: '隐藏右侧歌词' });
+    const input = screen.getByLabelText('歌词搜索');
+    fireEvent.change(input, { target: { value: 'edited' } });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('mock-lrc')).not.toBeInTheDocument();
+    expect(screen.getByAltText('cover')).toBeVisible();
+    expect(screen.getByTestId('mock-lyric-search')).toBeVisible();
+    rerender(panel(22));
+    fireEvent.click(screen.getByRole('button', { name: '显示右侧歌词' }));
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('mock-lrc')).toBeVisible();
+    expect(input).toHaveValue('edited');
+    expect(latestLrcProps.currentMillisecond).toBe(22250);
+  });
+
+  it('keeps the visibility setting across track changes and reopening the panel', async () => {
+    const { chromeMock, localStore } = createChromeMock({ PlayerSetting: { darkMode: true } });
+    (globalThis as any).chrome = chromeMock;
+    const storage = { getPlayerSetting: vi.fn(), getLyricDetail: vi.fn() } as any;
+    const panel = (id: string) => (
+      <StorageManagerCtx.Provider value={storage}>
+        <Lyric currentTime={0} audioName={id} audioId={id} artist='Tester' audioCover='cover' />
+      </StorageManagerCtx.Provider>
+    );
+    const view = render(panel('First'));
+    fireEvent.click(screen.getByRole('button', { name: '隐藏右侧歌词' }));
+    expect(localStore.LyricLinesVisible).toBe(false);
+    view.rerender(panel('Second'));
+    expect(await screen.findByDisplayValue('Second')).toBeVisible();
+    expect(screen.queryByTestId('mock-lrc')).not.toBeInTheDocument();
+    view.unmount();
+    render(panel('Second'));
+    fireEvent.click(await screen.findByRole('button', { name: '显示右侧歌词' }));
+    expect(localStore.LyricLinesVisible).toBe(true);
+    expect(localStore.PlayerSetting).toEqual({ darkMode: true });
   });
 
   it('keeps 3-second recover interval and tolerates missing audioId', async () => {

@@ -37,6 +37,8 @@ interface SyncFavPayload {
       id: string;
       bvid: string;
       name: string;
+      originalName?: string;
+      nameEditedAt?: number;
       singer: string;
       singerId: string | number;
       cover: string;
@@ -82,6 +84,8 @@ export default class StorageManager {
           id: s.id,
           bvid: s.bvid,
           name: s.name,
+          ...(s.originalName ? { originalName: s.originalName } : {}),
+          ...(s.nameEditedAt ? { nameEditedAt: s.nameEditedAt } : {}),
           singer: s.singer,
           singerId: s.singerId,
           cover: s.cover,
@@ -265,17 +269,25 @@ export default class StorageManager {
     return value;
   }
 
-  updateFavList(updatedToList: PlayList) {
-    browserApi.storage.local.set({ [updatedToList.info.id]: updatedToList }, () => {
-      const index = this.latestFavLists.findIndex((f) => f.info.id == updatedToList.info.id);
-      if (index !== -1) {
-        this.latestFavLists[index] = {
-          info: { ...updatedToList.info },
-          songList: this.hydrateSongs(updatedToList.songList as any),
-        };
-        this.setFavLists([...this.latestFavLists]);
-        this.syncFavListsToCloud();
-      }
+  updateFavList(updatedToList: PlayList, artistUpdate: Record<string, string[]> = {}): Promise<boolean> {
+    // Commit title and artist corrections in one local storage operation.
+    return new Promise(resolve => {
+      browserApi.storage.local.set({ ...artistUpdate, [updatedToList.info.id]: updatedToList }, () => {
+        if (browserApi.runtime.lastError) {
+          resolve(false);
+          return;
+        }
+        const index = this.latestFavLists.findIndex((f) => f.info.id == updatedToList.info.id);
+        if (index !== -1) {
+          this.latestFavLists[index] = {
+            info: { ...updatedToList.info },
+            songList: this.hydrateSongs(updatedToList.songList as any),
+          };
+          this.setFavLists([...this.latestFavLists]);
+          this.syncFavListsToCloud();
+        }
+        resolve(true);
+      });
     });
   }
 
@@ -343,6 +355,40 @@ export default class StorageManager {
     });
   }
 
+  private restoreBackup(contents: string) {
+    let backup;
+    try {
+      backup = JSON.parse(contents);
+    } catch {
+      window.alert('文件无法读取，请选择播放器导出的 JSON 备份。');
+      return;
+    }
+    if (!Array.isArray(backup?.[MY_FAV_LIST_KEY])) {
+      window.alert('请选择歌单备份文件。导出的排行榜仅供查看，不能用来恢复歌单。');
+      return;
+    }
+
+    // Legacy backups have no play history or artist corrections. Keep those, and only
+    // remove stale keys after the replacement data was written successfully.
+    const storage = browserApi.storage.local;
+    storage.get(null, (existing) => {
+      if (browserApi.runtime.lastError || !existing) {
+        window.alert('读取本地歌单失败，已取消导入。');
+        return;
+      }
+      const stale = Object.keys(existing).filter(
+        (k) => k !== 'PlayCounts' && !k.startsWith('ArtistOverride:') && !(k in backup),
+      );
+      storage.set(backup, () => {
+        if (browserApi.runtime.lastError) {
+          window.alert('写入备份失败，请检查扩展存储空间。');
+          return;
+        }
+        storage.remove(stale, () => this.initFavLists());
+      });
+    });
+  }
+
   async importStorage() {
     const upload = document.createElement('input');
     upload.type = 'file';
@@ -355,12 +401,7 @@ export default class StorageManager {
           const fileReader = new FileReader();
           fileReader.onload = () => {
             if (typeof fileReader.result === 'string') {
-              const parsedJSON = JSON.parse(fileReader.result);
-              browserApi.storage.local.clear(() => {
-                browserApi.storage.local.set(parsedJSON, () => {
-                  this.initFavLists();
-                });
-              });
+              this.restoreBackup(fileReader.result);
             }
           };
           fileReader.readAsText(upload.files[0]);

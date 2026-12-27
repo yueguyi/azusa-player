@@ -14,6 +14,8 @@ export default class Song {
     public id: string;
     public bvid: string;
     public name: string;
+    declare originalName?: string;
+    declare nameEditedAt?: number;
     public singer: string;
     public singerId: string | number;
     public cover: string;

@@ -8,14 +8,24 @@ import { LyricOverlay } from './LyricOverlay';
 import StorageManagerCtx from '../popup/App';
 import { browserApi } from '../platform/browserApi';
 import { playback, type PlaybackFailure } from '../utils/playback';
+import { PlayCounter } from '../utils/playCounter';
+import { recordPlay } from '../utils/rankings';
+import { withSongTitles, withSongTitle, type SongIndex } from '../utils/songTitles';
 
 interface SongLike {
   id: string;
   bvid: string;
   name: string;
+  originalName?: string;
   singer: string;
   cover: string;
   musicSrc: string | (() => Promise<string>);
+}
+
+interface JinkeTitleState {
+  audioLists: Array<SongLike & { __PLAYER_KEY__: string }>;
+  playId: string;
+  name: string;
 }
 
 interface PlayerProps {
@@ -102,6 +112,7 @@ export const Player = function ({ songList }: PlayerProps) {
   const [params, setParams] = useState<any>(null);
   const [queueOrder, setQueueOrder] = useState<SongLike[]>([]);
   const [playingList, setPlayingList] = useState<SongLike[]>([]);
+  const [library, setLibrary] = useState<SongIndex>(() => new Map());
   const [currentAudio, setCurrentAudio] = useState<CurrentAudioView | null>(null);
   const [lyricCurrentTime, setLyricCurrentTime] = useState(0);
   const [currentAudioInst, setCurrentAudioInst] = useState<any>(null);
@@ -111,6 +122,8 @@ export const Player = function ({ songList }: PlayerProps) {
   const [playerSettings, setPlayerSettings] = useState<PlayerSettings | null>(null);
   const lastLyricUiSyncAtRef = useRef(0);
   const currentTrackRef = useRef<CurrentAudioView | null>(null);
+  const counter = useRef(new PlayCounter());
+  const [statsError, setStatsError] = useState(false);
   const currentAudioInstRef = useRef<any>(null);
   const playerRef = useRef<ReactJkMusicPlayer>(null);
   const [failure, setFailure] = useState<PlaybackFailure | null>(null);
@@ -120,6 +133,37 @@ export const Player = function ({ songList }: PlayerProps) {
   const pendingImmediatePlayTimerRef = useRef<number | null>(null);
   const pendingImmediatePlayIndexRef = useRef(-1);
   const StorageManager = useContext(StorageManagerCtx);
+
+  // Changing the audioLists prop for a rename makes Jinke reload the audio.
+  // Update its display metadata in place, keeping the current playId and source.
+  React.useLayoutEffect(() => {
+    if (!library.size) return;
+    const syncTitles = () => {
+      const player = playerRef.current;
+      if (!player) return;
+      player.setState((state: JinkeTitleState) => {
+        const list = state.audioLists;
+        if (!list?.length) return null;
+        const audioLists = withSongTitles(list, library);
+        const selected = list.find(song => song.__PLAYER_KEY__ === state.playId);
+        const name = selected ? withSongTitle({ id: selected.id, name: state.name }, library).name : state.name;
+        if (audioLists === list && name === state.name) return null;
+        return { audioLists, name };
+      });
+    };
+    syncTitles();
+    // A pending source request can finish after the rename with its old title.
+    currentAudioInst?.addEventListener?.('loadedmetadata', syncTitles);
+    return () => currentAudioInst?.removeEventListener?.('loadedmetadata', syncTitles);
+  }, [library, currentAudioInst, params?.audioLists]);
+
+  useEffect(() => {
+    const queue = withSongTitles(playingList, library);
+    if (queue === playingList) return;
+    setPlayingList(queue);
+    setQueueOrder(previous => withSongTitles(previous, library));
+    StorageManager.setLastPlayList(queue as any);
+  }, [playingList, library, StorageManager]);
 
   useEffect(() => {
     playback.onStatus = (error) => {
@@ -148,7 +192,7 @@ export const Player = function ({ songList }: PlayerProps) {
     if (!player || !audio?.error || error !== audio.error || audio.error.code === 1) return;
     const failed = info?.musicSrc;
     if (typeof failed !== 'string' || audio.src !== failed || (audio.currentSrc && audio.currentSrc !== failed)) return;
-    const next = playback.next(String(info.id), failed);
+    const next = playback.next(String(info.id), failed, audio.error.code);
     if (!next) return;
 
     // Keep the component's source, media element and playback controls in sync.
@@ -298,7 +342,24 @@ export const Player = function ({ songList }: PlayerProps) {
         setPendingImmediatePlayTick(0);
         pendingImmediatePlayIndexRef.current = existingIndex;
         pendingImmediatePlayAttemptsRef.current = 0;
-        currentAudioInstRef.current.playByIndex(existingIndex);
+        const audio = currentAudioInstRef.current;
+        const state = playerRef.current?.state;
+        // Jinke ignores playByIndex for the selected item, including the
+        // initial paused track before the first onAudioPlay notification.
+        if (state?.playId && state.audioLists?.[existingIndex]?.__PLAYER_KEY__ === state.playId) {
+          if (!audio.paused) return;
+          if (!audio.src || audio.error) {
+            retrySong(existingIndex);
+            return;
+          }
+          void audio.play().catch((error: DOMException) => {
+            if (error.name !== 'AbortError' && playerRef.current?.state.playId === state.playId) {
+              retrySong(existingIndex);
+            }
+          });
+          return;
+        }
+        audio.playByIndex(existingIndex);
         return;
       }
       pendingImmediatePlayAttemptsRef.current = 0;
@@ -329,13 +390,6 @@ export const Player = function ({ songList }: PlayerProps) {
       applyAudioListUpdate({ songs: newSongs, immediatePlay: false, replaceList: false });
     },
     [playingList, applyAudioListUpdate],
-  );
-
-  const playByIndex = useCallback(
-    (index: number) => {
-      currentAudioInstRef.current?.playByIndex?.(index);
-    },
-    [],
   );
 
   const onPlayModeChange = (playMode: string) => {
@@ -389,6 +443,7 @@ export const Player = function ({ songList }: PlayerProps) {
   const onAudioPlay = useCallback(
     (audioInfo?: SongLike) => {
       if (!params || !audioInfo?.id) return;
+      counter.current.start(withSongTitle(audioInfo, library));
       console.info('[azusa-player][play]', 'onAudioPlay', {
         audioId: String(audioInfo.id),
         audioName: audioInfo.name,
@@ -409,18 +464,18 @@ export const Player = function ({ songList }: PlayerProps) {
         }
       }
       lastLyricUiSyncAtRef.current = 0;
-      setParams({ ...params, extendsContent: buildExternalLink(audioInfo) });
+      setParams((previous: any) => ({ ...previous, extendsContent: buildExternalLink(audioInfo) }));
       browserApi.storage.local.set({
         CurrentPlaying: { cid: String(audioInfo.id) },
       });
     },
-    [params, syncCurrentTrack, pendingImmediatePlayId],
+    [params, syncCurrentTrack, pendingImmediatePlayId, library],
   );
 
   const onAudioListsChange = useCallback(
     (_currentPlayId: string, audioLists: SongLike[]) => {
       const deduped = dedupeSongsById(audioLists);
-      StorageManager.setLastPlayList(deduped as any);
+      StorageManager.setLastPlayList(withSongTitles(deduped, library) as any);
       setParams((currentParams: any) =>
         currentParams
           ? {
@@ -434,10 +489,22 @@ export const Player = function ({ songList }: PlayerProps) {
         playerSettingsRef.current?.playMode === 'shufflePlay' ? reconcileQueueOrder(currentQueueOrder, deduped) : deduped,
       );
     },
-    [StorageManager],
+    [StorageManager, library],
   );
 
+  const countProgress = (audioInfo: any) => {
+    if (!audioInfo?.id) return;
+    const track = counter.current.progress(audioInfo);
+    if (track) {
+      recordPlay(withSongTitle(track, library)).then(() => {
+        setStatsError(false);
+        window.dispatchEvent(new Event('azusa-play-counted'));
+      }).catch(() => setStatsError(true));
+    }
+  };
+
   const onAudioProgress = (audioInfo: any) => {
+    countProgress(audioInfo);
     const now = Date.now();
     const trackChanged = syncCurrentTrack(audioInfo);
     const nextTime = Number(audioInfo?.currentTime || 0);
@@ -451,6 +518,13 @@ export const Player = function ({ songList }: PlayerProps) {
     currentAudioInstRef.current = audio;
     setCurrentAudioInst(audio);
   };
+
+  useEffect(() => {
+    if (!currentAudioInst?.addEventListener) return;
+    const onSeek = () => counter.current.seek(currentAudioInst.currentTime);
+    currentAudioInst.addEventListener('seeking', onSeek);
+    return () => currentAudioInst.removeEventListener('seeking', onSeek);
+  }, [currentAudioInst]);
 
   const customDownloader = (downloadInfo: { src: string }) => {
     fetch(downloadInfo.src)
@@ -643,7 +717,6 @@ export const Player = function ({ songList }: PlayerProps) {
     setShowLyric((v) => !v);
   }, []);
 
-  const failedIndex = failure ? playingList.findIndex(song => String(song.id) === failure.cid) : -1;
   const playerStateQueue = JSON.stringify((params?.audioLists || []).map((song: SongLike) => String(song.id)));
 
   return (
@@ -672,7 +745,9 @@ export const Player = function ({ songList }: PlayerProps) {
 
       {params ? (
         <FavList
-          currentAudioList={params.audioLists}
+          currentAudioList={playingList}
+          onLibraryChange={setLibrary}
+          statsError={statsError}
           currentAudioId={currentAudio?.id}
           darkMode={!!playerSettings?.darkMode}
           onDarkModeChange={onDarkModeChange}
@@ -688,21 +763,23 @@ export const Player = function ({ songList }: PlayerProps) {
           showLyric={showLyric}
           onRequestClose={() => setShowLyric(false)}
           currentTime={lyricCurrentTime}
-          audioName={currentAudio.name}
+          audioName={withSongTitle(currentAudio, library).name}
           audioId={currentAudio.id}
           artist={currentAudio.singer}
           audioCover={currentAudio.cover}
         />
       ) : null}
 
-      {failure && failedIndex >= 0 && (
+      {failure && (
         <Box role='alert' data-testid='playback-error' sx={{
           position: 'fixed', bottom: 100, left: '50%', transform: 'translateX(-50%)',
           bgcolor: '#392343', color: 'white', borderRadius: 2, px: 2, py: 1.25, zIndex: 10000,
           boxShadow: 4, display: 'flex', alignItems: 'center', gap: 2,
         }}>
-          <span>{playingList[failedIndex].name} · {failure.reason}</span>
-          <button type='button' onClick={() => retrySong(failedIndex)}>重试</button>
+          <span>{playingList.find(s => String(s.id) === failure.cid)?.name} · {failure.reason}</span>
+          <button type='button' onClick={() => retrySong(Math.max(0, playingList.findIndex(s => String(s.id) === failure.cid)))}>
+            重试
+          </button>
           <button type='button' onClick={() => setFailure(null)}>关闭</button>
         </Box>
       )}
@@ -722,6 +799,10 @@ export const Player = function ({ songList }: PlayerProps) {
             onAudioError={onAudioError}
             customDownloader={customDownloader}
             onAudioProgress={onAudioProgress}
+            onAudioEnded={(_id: string, _queue: unknown, info: any) => {
+              countProgress(info);
+              if (info?.id) counter.current.end(info.id);
+            }}
             getAudioInstance={getAudioInstance}
             onAudioPlay={onAudioPlay}
             onCoverClick={onCoverToggle}

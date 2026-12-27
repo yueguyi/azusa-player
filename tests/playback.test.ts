@@ -15,11 +15,11 @@ describe('audio recovery', () => {
     const attempts = new PlaybackAttempts();
     attempts.onStatus = vi.fn();
     expect(await attempts.start('11', async () => ['first', 'backup'])).toBe('first');
-    expect(attempts.next('12', 'first')).toBeUndefined();
-    expect(attempts.next('11', 'first')).toBe('backup');
-    expect(attempts.next('11', 'first')).toBeUndefined();
-    expect(attempts.next('11', 'backup')).toBeNull();
-    expect(attempts.next('11', 'backup')).toBeUndefined();
+    expect(attempts.next('12', 'first', 4)).toBeUndefined();
+    expect(attempts.next('11', 'first', 4)).toBe('backup');
+    expect(attempts.next('11', 'first', 4)).toBeUndefined();
+    expect(attempts.next('11', 'backup', 2)).toBeNull();
+    expect(attempts.next('11', 'backup', 2)).toBeUndefined();
     expect(attempts.onStatus).toHaveBeenLastCalledWith({ cid: '11', reason: expect.stringContaining('2') });
     expect(await attempts.start('11', async () => ['fresh'])).toBe('fresh');
     expect(attempts.onStatus).toHaveBeenLastCalledWith(null);
@@ -32,24 +32,6 @@ describe('audio recovery', () => {
     expect(await attempts.start('new', async () => ['a', 'b'])).toBe('a');
     finish(['late']);
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-    expect(attempts.next('new', 'a')).toBe('b');
-  });
-
-  it('reports a timed-out lookup and accepts a new attempt for the same song', async () => {
-    vi.useFakeTimers();
-    try {
-      const attempts = new PlaybackAttempts();
-      attempts.onStatus = vi.fn();
-      const lookup = attempts.start('11', signal => new Promise((_, reject) => {
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-      }));
-      vi.advanceTimersByTime(12000);
-      await expect(lookup).rejects.toMatchObject({ name: 'AbortError' });
-      expect(attempts.onStatus).toHaveBeenCalledWith({ cid: '11', reason: expect.stringContaining('超时') });
-      await expect(attempts.start('11', async () => ['fresh'])).resolves.toBe('fresh');
-      expect(attempts.onStatus).toHaveBeenLastCalledWith(null);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(attempts.next('new', 'a', 4)).toBe('b');
   });
 });

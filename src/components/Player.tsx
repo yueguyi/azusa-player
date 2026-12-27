@@ -7,6 +7,7 @@ import { BiliBiliIcon } from './bilibiliIcon';
 import { LyricOverlay } from './LyricOverlay';
 import StorageManagerCtx from '../popup/App';
 import { browserApi } from '../platform/browserApi';
+import { playback, type PlaybackFailure } from '../utils/playback';
 
 interface SongLike {
   id: string;
@@ -111,11 +112,66 @@ export const Player = function ({ songList }: PlayerProps) {
   const lastLyricUiSyncAtRef = useRef(0);
   const currentTrackRef = useRef<CurrentAudioView | null>(null);
   const currentAudioInstRef = useRef<any>(null);
+  const playerRef = useRef<ReactJkMusicPlayer>(null);
+  const [failure, setFailure] = useState<PlaybackFailure | null>(null);
+  const [restart, setRestart] = useState({ key: 0, index: 0 });
   const playerSettingsRef = useRef<PlayerSettings | null>(null);
   const pendingImmediatePlayAttemptsRef = useRef(0);
   const pendingImmediatePlayTimerRef = useRef<number | null>(null);
   const pendingImmediatePlayIndexRef = useRef(-1);
   const StorageManager = useContext(StorageManagerCtx);
+
+  useEffect(() => {
+    playback.onStatus = (error) => {
+      setFailure(error);
+      if (!error) return;
+      setPendingImmediatePlayId(null);
+      currentAudioInstRef.current?.pause?.();
+      playerRef.current?.setState({ loading: false, playing: false, canPlay: false });
+    };
+    return () => {
+      playback.onStatus = undefined;
+      playback.reset();
+    };
+  }, []);
+
+  const retrySong = useCallback((index: number) => {
+    setFailure(null);
+    // playByIndex ignores the current index, so explicitly restart this track.
+    setRestart((prev) => ({ key: prev.key + 1, index }));
+  }, []);
+
+  const onAudioError = useCallback((error: unknown, playId: string, _list: unknown, info: SongLike) => {
+    const player = playerRef.current;
+    const audio: HTMLAudioElement | null = currentAudioInstRef.current;
+    // Jinke 4.24.2 also calls this for unrelated window promise rejections.
+    if (!player || !audio?.error || error !== audio.error || audio.error.code === 1) return;
+    const failed = info?.musicSrc;
+    if (typeof failed !== 'string' || audio.src !== failed || (audio.currentSrc && audio.currentSrc !== failed)) return;
+    const next = playback.next(String(info.id), failed);
+    if (!next) return;
+
+    // Keep the component's source, media element and playback controls in sync.
+    // Loading another URL directly on the DOM node would leave stale state.
+    const offset = audio.currentTime;
+    const shouldPlay = player.state.isAutoPlayWhenUserClicked || player.state.playing || !audio.paused;
+    player.setState((state: any) => {
+      if (state.playId !== playId || state.musicSrc !== failed) return null;
+      return {
+        musicSrc: next, canPlay: false, loading: true, playing: false,
+        isAutoPlayWhenUserClicked: shouldPlay, isInitAutoPlay: false,
+        isAudioSeeking: false, loadedProgress: 0,
+      };
+    }, () => {
+      if (playerRef.current !== player || player.state.musicSrc !== next || audio.src !== next) return;
+      if (offset > 0) {
+        audio.addEventListener('loadedmetadata', () => {
+          if (audio.src === next && offset < audio.duration - 1) audio.currentTime = offset;
+        }, { once: true });
+      }
+      audio.load();
+    });
+  }, []);
 
   const buildExternalLink = (audioInfo?: Partial<SongLike> | null) => {
     if (!audioInfo?.bvid) return null;
@@ -234,6 +290,10 @@ export const Player = function ({ songList }: PlayerProps) {
       });
       const existingIndex = playingList.findIndex((s) => s.id == songs[0].id);
       if (existingIndex !== -1 && currentAudioInstRef.current?.playByIndex) {
+        if (failure?.cid === String(songs[0].id)) {
+          retrySong(existingIndex);
+          return;
+        }
         setPendingImmediatePlayId(null);
         setPendingImmediatePlayTick(0);
         pendingImmediatePlayIndexRef.current = existingIndex;
@@ -244,7 +304,7 @@ export const Player = function ({ songList }: PlayerProps) {
       pendingImmediatePlayAttemptsRef.current = 0;
       applyAudioListUpdate({ songs, immediatePlay: true, preferredSongId: String(songs[0].id) });
     },
-    [playingList, applyAudioListUpdate],
+    [playingList, applyAudioListUpdate, failure, retrySong],
   );
 
   const onAddOneFromFav = useCallback(
@@ -351,7 +411,7 @@ export const Player = function ({ songList }: PlayerProps) {
       lastLyricUiSyncAtRef.current = 0;
       setParams({ ...params, extendsContent: buildExternalLink(audioInfo) });
       browserApi.storage.local.set({
-        CurrentPlaying: { cid: String(audioInfo.id), playUrl: audioInfo.musicSrc },
+        CurrentPlaying: { cid: String(audioInfo.id) },
       });
     },
     [params, syncCurrentTrack, pendingImmediatePlayId],
@@ -583,6 +643,7 @@ export const Player = function ({ songList }: PlayerProps) {
     setShowLyric((v) => !v);
   }, []);
 
+  const failedIndex = failure ? playingList.findIndex(song => String(song.id) === failure.cid) : -1;
   const playerStateQueue = JSON.stringify((params?.audioLists || []).map((song: SongLike) => String(song.id)));
 
   return (
@@ -634,14 +695,31 @@ export const Player = function ({ songList }: PlayerProps) {
         />
       ) : null}
 
+      {failure && failedIndex >= 0 && (
+        <Box role='alert' data-testid='playback-error' sx={{
+          position: 'fixed', bottom: 100, left: '50%', transform: 'translateX(-50%)',
+          bgcolor: '#392343', color: 'white', borderRadius: 2, px: 2, py: 1.25, zIndex: 10000,
+          boxShadow: 4, display: 'flex', alignItems: 'center', gap: 2,
+        }}>
+          <span>{playingList[failedIndex].name} · {failure.reason}</span>
+          <button type='button' onClick={() => retrySong(failedIndex)}>重试</button>
+          <button type='button' onClick={() => setFailure(null)}>关闭</button>
+        </Box>
+      )}
+
       {params ? (
         <Box display='flex' flex='1' justifyContent='space-around' sx={{ gridArea: 'footer', height: '84px', width: '100%' }}>
           <ReactJkMusicPlayer
             {...params}
+            key={restart.key}
+            ref={playerRef}
+            defaultPlayIndex={restart.index}
+            autoPlay={restart.key > 0}
+            loadAudioErrorPlayNext={false}
             showMediaSession
             onAudioVolumeChange={onAudioVolumeChange}
             onPlayModeChange={onPlayModeChange}
-            onAudioError={(...args: any[]) => console.error('audio error', ...args)}
+            onAudioError={onAudioError}
             customDownloader={customDownloader}
             onAudioProgress={onAudioProgress}
             getAudioInstance={getAudioInstance}

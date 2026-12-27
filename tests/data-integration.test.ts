@@ -150,7 +150,7 @@ describe('Data integration behaviors', () => {
     expect(titles).toEqual(['season-item']);
   });
 
-  it('fetchPlayUrlPromise prefers selected dash audio and uses cache when possible', async () => {
+  it('prefers AAC and requests fresh URLs instead of reusing a stale playback URL', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.includes('/x/player/playurl')) {
         return mockJsonResponse({
@@ -180,7 +180,17 @@ describe('Data integration behaviors', () => {
     });
 
     const cachedUrl = await fetchPlayUrlPromise('BV_X', 'CID_CACHE');
-    expect(cachedUrl).toBe('cached-url');
+    expect(cachedUrl).toBe('high-url');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.stringContaining('cid=CID_CACHE'), expect.objectContaining({ cache: 'no-store' }));
+  });
+
+  it('rejects API errors and missing tracks instead of loading an empty source', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(mockJsonResponse({ code: -403, message: 'Denied' }))
+      .mockResolvedValueOnce(mockJsonResponse({ code: 0, data: { dash: {} } })));
+    await expect(fetchPlayUrlPromise('BV', '101')).rejects.toThrow('Denied');
+    await expect(fetchPlayUrlPromise('BV', '101')).rejects.toThrow('没有可用的音轨');
   });
 
   it('searchLyric returns fallback message when lyric does not exist', async () => {

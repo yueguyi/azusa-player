@@ -13,7 +13,7 @@ let latestFavListProps: any = null;
 let latestLyricOverlayProps: any = null;
 
 vi.mock('react-jinke-music-player', () => ({
-  default: (props: any) => {
+  default: React.forwardRef((props: any, _ref) => {
     latestJkProps = props;
     return (
       <div data-testid='jk-player'>
@@ -21,7 +21,7 @@ vi.mock('react-jinke-music-player', () => ({
         <button onClick={() => props.onCoverClick?.()}>cover-toggle</button>
       </div>
     );
-  },
+  }),
 }));
 
 vi.mock('../src/components/FavList', () => ({
@@ -312,8 +312,10 @@ describe('Player mode and stability regression', () => {
 
     await screen.findByTestId('jk-player');
     expect(chromeMock.storage.local.remove).toHaveBeenCalledWith('SongProgressMap');
+    expect(latestJkProps.loadAudioErrorPlayNext).toBe(false);
 
-    latestJkProps.onAudioPlay(makeSongs(2)[1]);
+    latestJkProps.onAudioPlay({ ...makeSongs(2)[1], musicSrc: 'https://media.invalid/temporary' });
+    expect(chromeMock.storage.local.set).toHaveBeenCalledWith({ CurrentPlaying: { cid: 'id-1' } });
     latestJkProps.onAudioProgress({ id: 'id-1', currentTime: 98, name: 'Song-1', singer: 'Singer', cover: 'cover' });
 
     const wroteSongProgressMap = chromeMock.storage.local.set.mock.calls.some(

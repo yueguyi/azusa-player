@@ -1,6 +1,6 @@
 ﻿import { Logger } from './Logger';
 import VideoInfo from '../objects/VideoInfo';
-import { browserApi } from '../platform/browserApi';
+import { audioCandidates, playback } from './playback';
 
 const logger = new Logger('Data.js');
 
@@ -119,59 +119,19 @@ const ensureBiliSuccess = (json) => {
   return json;
 };
 
-const extractResponseJson = (json, field) => {
-  if (field === 'AudioUrl') {
-    const audios = json?.data?.dash?.audio || [];
-    if (audios.length === 0) return '';
-
-    const ordered = [...audios].sort((a, b) => {
-      const aScore = Number(a?.bandwidth || a?.id || 0);
-      const bScore = Number(b?.bandwidth || b?.id || 0);
-      return bScore - aScore;
-    });
-
-    const preferred = ordered.find((a) => String(a?.codecs || '').includes('mp4a')) || ordered[0];
-    return preferred?.baseUrl || preferred?.base_url || preferred?.backupUrl?.[0] || preferred?.backup_url?.[0] || '';
-  }
-
-  if (field === 'CID') {
-    return json?.data?.[0]?.cid;
-  }
-
-  return {};
-};
-
-export const fetchPlayUrlPromise = async (bvid, cid) => {
-  if (!cid) {
-    cid = await fetchCID(bvid).catch((err) => {
-      console.log(err);
-      return undefined;
-    });
-  }
-
-  return new Promise((resolve, reject) => {
-    browserApi.storage.local.get(['CurrentPlaying', 'PlayerSetting'], function (result) {
-      const currentPlaying = result?.CurrentPlaying;
-      const playMode = result?.PlayerSetting?.playMode;
-      if (currentPlaying && currentPlaying.cid == cid && playMode !== 'singleLoop' && currentPlaying.playUrl) {
-        resolve(currentPlaying.playUrl);
-        return;
-      }
-
-      fetchBiliJson(URL_PLAY_URL.replace('{bvid}', bvid).replace('{cid}', cid))
-        .then((json) => resolve(extractResponseJson(json, 'AudioUrl')))
-        .catch((err) => {
-          console.log(err);
-          reject(err);
-        });
-    });
+export const fetchPlayUrlPromise = (bvid, cid) =>
+  playback.start(String(cid ?? ''), async (signal) => {
+    const id = cid || (await fetchCID(bvid, signal));
+    if (!id) throw new Error('Missing CID');
+    const url = URL_PLAY_URL.replace('{bvid}', bvid).replace('{cid}', id);
+    const json = ensureBiliSuccess(await fetchBiliJson(url, { signal, cache: 'no-store' }));
+    return audioCandidates(json?.data?.dash?.audio || []);
   });
-};
 
-export const fetchCID = async (bvid) => {
+export const fetchCID = async (bvid, signal) => {
   try {
-    const json = ensureBiliSuccess(await fetchBiliJson(URL_BVID_TO_CID.replace('{bvid}', bvid)));
-    return extractResponseJson(json, 'CID');
+    const json = ensureBiliSuccess(await fetchBiliJson(URL_BVID_TO_CID.replace('{bvid}', bvid), { signal }));
+    return json?.data?.[0]?.cid;
   } catch (error) {
     console.log(error);
     return undefined;
